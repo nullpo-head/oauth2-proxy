@@ -206,6 +206,14 @@ func newWebSocketReverseProxy(u *url.URL, skipTLSVerify bool) http.Handler {
 	// Inherit default transport options from Go's stdlib
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 
+	if u.Scheme == unixScheme {
+		transport.DialContext = func(ctx context.Context, _, _ string) (net.Conn, error) {
+			dialer := net.Dialer{}
+			return dialer.DialContext(ctx, u.Scheme, u.Path)
+		}
+		transport.RegisterProtocol(u.Scheme, &unixRoundTripper{Transport: transport})
+	}
+
 	/* #nosec G402 */
 	if skipTLSVerify {
 		transport.TLSClientConfig.InsecureSkipVerify = true

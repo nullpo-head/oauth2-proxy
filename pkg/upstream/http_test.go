@@ -480,56 +480,63 @@ var _ = Describe("HTTP Upstream Suite", func() {
 	)
 
 	Context("with a websocket proxy", func() {
-		var proxyServer *httptest.Server
+		proxyTests := func(description string, upstreamAddr func() string) {
+			Context(description, func() {
+				var proxyServer *httptest.Server
 
-		BeforeEach(func() {
-			flush := options.Duration(1 * time.Second)
-			timeout := options.Duration(options.DefaultUpstreamTimeout)
-			upstream := options.Upstream{
-				ID:                    "websocketProxy",
-				PassHostHeader:        &truth,
-				ProxyWebSockets:       &truth,
-				InsecureSkipTLSVerify: false,
-				FlushInterval:         &flush,
-				Timeout:               &timeout,
-			}
+				BeforeEach(func() {
+					flush := options.Duration(1 * time.Second)
+					timeout := options.Duration(options.DefaultUpstreamTimeout)
+					upstream := options.Upstream{
+						ID:                    "websocketProxy",
+						PassHostHeader:        &truth,
+						ProxyWebSockets:       &truth,
+						InsecureSkipTLSVerify: false,
+						FlushInterval:         &flush,
+						Timeout:               &timeout,
+					}
 
-			u, err := url.Parse(serverAddr)
-			Expect(err).ToNot(HaveOccurred())
+					u, err := url.Parse(upstreamAddr())
+					Expect(err).ToNot(HaveOccurred())
 
-			handler := newHTTPUpstreamProxy(upstream, u, nil, nil)
+					handler := newHTTPUpstreamProxy(upstream, u, nil, nil)
 
-			proxyServer = httptest.NewServer(middleware.NewScope(false, "X-Request-Id")(handler))
-		})
+					proxyServer = httptest.NewServer(middleware.NewScope(false, "X-Request-Id")(handler))
+				})
 
-		AfterEach(func() {
-			proxyServer.Close()
-		})
+				AfterEach(func() {
+					proxyServer.Close()
+				})
 
-		It("will proxy websockets", func() {
-			origin := "http://example.localhost"
-			message := "Hello, world!"
+				It("will proxy websockets", func() {
+					origin := "http://example.localhost"
 
-			proxyURL, err := url.Parse(fmt.Sprintf("http://%s", proxyServer.Listener.Addr().String()))
-			Expect(err).ToNot(HaveOccurred())
+					proxyURL, err := url.Parse(fmt.Sprintf("http://%s", proxyServer.Listener.Addr().String()))
+					Expect(err).ToNot(HaveOccurred())
 
-			wsAddr := fmt.Sprintf("ws://%s/", proxyURL.Host)
-			ws, err := websocket.Dial(wsAddr, "", origin)
-			Expect(err).ToNot(HaveOccurred())
+					wsAddr := fmt.Sprintf("ws://%s/", proxyURL.Host)
+					ws, err := websocket.Dial(wsAddr, "", origin)
+					Expect(err).ToNot(HaveOccurred())
 
-			Expect(websocket.Message.Send(ws, []byte(message))).To(Succeed())
-			var response testWebSocketResponse
-			Expect(websocket.JSON.Receive(ws, &response)).To(Succeed())
-			Expect(response).To(Equal(testWebSocketResponse{
-				Message: message,
-				Origin:  origin,
-			}))
-		})
+					message := "Hello, world!"
+					Expect(websocket.Message.Send(ws, []byte(message))).To(Succeed())
+					var response testWebSocketResponse
+					Expect(websocket.JSON.Receive(ws, &response)).To(Succeed())
+					Expect(response).To(Equal(testWebSocketResponse{
+						Message: message,
+						Origin:  origin,
+					}))
+				})
 
-		It("will proxy HTTP requests", func() {
-			response, err := http.Get(fmt.Sprintf("http://%s", proxyServer.Listener.Addr().String()))
-			Expect(err).ToNot(HaveOccurred())
-			Expect(response.StatusCode).To(Equal(200))
-		})
+				It("will proxy HTTP requests", func() {
+					response, err := http.Get(fmt.Sprintf("http://%s", proxyServer.Listener.Addr().String()))
+					Expect(err).ToNot(HaveOccurred())
+					Expect(response.StatusCode).To(Equal(200))
+				})
+			})
+		}
+
+		proxyTests("with an HTTP upstream", func() string { return serverAddr })
+		proxyTests("with a unix upstream", func() string { return unixServerAddr })
 	})
 })
